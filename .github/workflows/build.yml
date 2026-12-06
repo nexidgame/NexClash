@@ -17,9 +17,8 @@ permissions:
 env:
   NDK_VERSION: "27.2.12479018"
   CMAKE_VERSION: "3.22.1"
-  # Sumber core Clash (fork Kr328, dulunya git submodule). Bisa diganti repo/branch lain.
-  CLASH_CORE_REPO: "https://github.com/Kr328/clash.git"
-  CLASH_CORE_REFS: "foss main master"
+  # Core Clash (salinan fork Kr328 yang masih tersedia lewat Go proxy).
+  CLASH_CORE_MODULE: "github.com/qqty012/clash2@v1.0.2"
 
 jobs:
   build:
@@ -38,7 +37,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.21.13"
+          go-version: "1.22.8"
           cache: false
 
       - name: Install NDK & CMake
@@ -49,16 +48,19 @@ jobs:
 
       - name: Fetch Clash core
         run: |
+          # Repo Kr328/clash (submodule asli) sudah dihapus dari GitHub.
+          # Core diambil dari Go module proxy (salinan permanen), lalu path import
+          # dikembalikan ke github.com/Dreamacro/clash agar cocok dengan kode native.
           DEST=core/src/foss/golang/clash
-          rm -rf "$DEST"
-          for ref in $CLASH_CORE_REFS; do
-            if git clone --depth 1 --branch "$ref" "$CLASH_CORE_REPO" "$DEST"; then
-              echo "Clash core: $ref"
-              break
-            fi
-          done
-          test -f "$DEST/go.mod" || { echo "Gagal mengambil core Clash"; exit 1; }
-          rm -rf "$DEST/.git"
+          rm -rf "$DEST" && mkdir -p "$DEST"
+          DIR=$(cd "$RUNNER_TEMP" && GOFLAGS= go mod download -json "$CLASH_CORE_MODULE" | jq -r .Dir)
+          test -d "$DIR" || { echo "Gagal mengunduh $CLASH_CORE_MODULE"; exit 1; }
+          cp -r "$DIR"/. "$DEST"/
+          chmod -R u+w "$DEST"
+          find "$DEST" -name '*.go' -exec sed -i 's#github.com/qqty012/clash2#github.com/Dreamacro/clash#g' {} +
+          sed -i 's#^module .*#module github.com/Dreamacro/clash#' "$DEST/go.mod"
+          test -f "$DEST/dns/patch.go" || { echo "Core tidak memiliki patch Android"; exit 1; }
+          echo "Clash core OK: $CLASH_CORE_MODULE"
 
       - name: Cache Go modules
         uses: actions/cache@v4
@@ -96,6 +98,8 @@ jobs:
           } > signing.properties
 
       - name: Build release APK
+        env:
+          GOFLAGS: "-mod=mod"
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace app:assembleFossRelease

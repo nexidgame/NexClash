@@ -138,3 +138,20 @@ afterEvaluate {
         }
     }
 }
+
+// AGP 8: tugas CMake (libbridge.so) membutuhkan libclash.h / libclash.so hasil build Go,
+// jadi pastikan tugas build Go selalu berjalan lebih dulu untuk varian yang sama.
+afterEvaluate {
+    val golangTasks = tasks.withType(GolangBuildTask::class.java)
+
+    tasks.matching {
+        it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake")
+    }.configureEach {
+        val cmakeTask = this
+        val isDebug = cmakeTask.name.contains("Debug")
+
+        dependsOn(golangTasks.matching { go ->
+            if (isDebug) go.name.contains("Debug") else go.name.contains("Release")
+        })
+    }
+}

@@ -7,15 +7,14 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 class ActivityResultLifecycle : LifecycleOwner {
-    private val lifecycle = LifecycleRegistry(this)
+    private val registry = LifecycleRegistry(this)
 
     init {
-        lifecycle.currentState = Lifecycle.State.INITIALIZED
+        registry.currentState = Lifecycle.State.INITIALIZED
     }
 
-    override fun getLifecycle(): Lifecycle {
-        return lifecycle
-    }
+    override val lifecycle: Lifecycle
+        get() = registry
 
     suspend fun <T> use(block: suspend (lifecycle: ActivityResultLifecycle, start: () -> Unit) -> T): T {
         return try {
@@ -30,15 +29,15 @@ class ActivityResultLifecycle : LifecycleOwner {
     }
 
     private fun markCreated() {
-        lifecycle.currentState = Lifecycle.State.CREATED
+        registry.currentState = Lifecycle.State.CREATED
     }
 
     private fun markStarted() {
-        lifecycle.currentState = Lifecycle.State.STARTED
-        lifecycle.currentState = Lifecycle.State.RESUMED
+        registry.currentState = Lifecycle.State.STARTED
+        registry.currentState = Lifecycle.State.RESUMED
     }
 
     private fun markDestroy() {
-        lifecycle.currentState = Lifecycle.State.DESTROYED
+        registry.currentState = Lifecycle.State.DESTROYED
     }
 }

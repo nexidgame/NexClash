@@ -1,0 +1,121 @@
+name: Build Nex Clash
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Buat GitHub Release setelah build"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  NDK_VERSION: "27.2.12479018"
+  CMAKE_VERSION: "3.22.1"
+  # Sumber core Clash (fork Kr328, dulunya git submodule). Bisa diganti repo/branch lain.
+  CLASH_CORE_REPO: "https://github.com/Kr328/clash.git"
+  CLASH_CORE_REFS: "foss main master"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.21.13"
+          cache: false
+
+      - name: Install NDK & CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Fetch Clash core
+        run: |
+          DEST=core/src/foss/golang/clash
+          rm -rf "$DEST"
+          for ref in $CLASH_CORE_REFS; do
+            if git clone --depth 1 --branch "$ref" "$CLASH_CORE_REPO" "$DEST"; then
+              echo "Clash core: $ref"
+              break
+            fi
+          done
+          test -f "$DEST/go.mod" || { echo "Gagal mengambil core Clash"; exit 1; }
+          rm -rf "$DEST/.git"
+
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('core/src/main/golang/go.sum', 'core/src/foss/golang/go.sum') }}
+          restore-keys: go-${{ runner.os }}-
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > nexclash.jks
+            SP="$KEYSTORE_PASSWORD"; KA="$KEY_ALIAS"; KP="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          else
+            echo "::warning::Secret keystore tidak ada, memakai keystore sementara (update antar-build tidak bisa ditimpa)."
+            SP="nexclash123"; KA="nexclash"; KP="nexclash123"
+            keytool -genkeypair -v -keystore nexclash.jks -storepass "$SP" -keypass "$KP" \
+              -alias "$KA" -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Nex Clash"
+          fi
+          {
+            echo "keystore.path=nexclash.jks"
+            echo "keystore.password=$SP"
+            echo "key.alias=$KA"
+            echo "key.password=$KP"
+          } > signing.properties
+
+      - name: Build release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace app:assembleFossRelease
+
+      - name: Collect APKs
+        run: |
+          mkdir -p dist
+          find app/build/outputs/apk -name "*.apk" -exec cp {} dist/ \;
+          ls -lh dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexClash-release
+          path: dist/*.apk
+
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v1.0.0-{0}', github.run_number) }}
+          name: Nex Clash ${{ github.run_number }}
+          files: dist/*.apk

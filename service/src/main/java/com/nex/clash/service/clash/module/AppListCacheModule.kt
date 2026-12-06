@@ -10,22 +10,26 @@ import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 
 class AppListCacheModule(service: Service) : Module<Unit>(service) {
-    private fun PackageInfo.uniqueUidName(): String =
-        if (sharedUserId != null && sharedUserId.isNotBlank()) sharedUserId else packageName
+    private fun PackageInfo.uniqueUidName(): String {
+        val sharedId = sharedUserId
+
+        return if (!sharedId.isNullOrBlank()) sharedId else packageName
+    }
 
     private fun reload() {
         val packages = service.packageManager.getInstalledPackages(0)
             .groupBy { it.uniqueUidName() }
-            .map { (_, v) ->
+            .mapNotNull { (_, v) ->
                 val info = v[0]
+                val uid = info.applicationInfo?.uid ?: return@mapNotNull null
 
                 if (v.size == 1) {
                     // Force use package name if only one app in a single sharedUid group
                     // Example: firefox
 
-                    info.applicationInfo.uid to info.packageName
+                    uid to info.packageName
                 } else {
-                    info.applicationInfo.uid to info.uniqueUidName()
+                    uid to info.uniqueUidName()
                 }
             }
 

@@ -71,7 +71,7 @@ class OverrideSettingsActivity : BaseActivity<OverrideSettingsDesign>() {
     private fun querySideloadProviders(): List<AppInfo> {
         val apps = packageManager.getInstalledPackages(PackageManager.GET_META_DATA)
             .filter {
-                it.applicationInfo.metaData?.containsKey(Metadata.GEOIP_FILE_NAME)
+                it.applicationInfo?.metaData?.containsKey(Metadata.GEOIP_FILE_NAME)
                     ?: false
             }
             .map { it.toAppInfo(packageManager) }

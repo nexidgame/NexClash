@@ -128,8 +128,11 @@ subprojects {
             }
         }
 
+        dataBinding {
+            isEnabled = name != "hideapi"
+        }
+
         buildFeatures.apply {
-            dataBinding = name != "hideapi"
             buildConfig = true
             resValues = true
         }
